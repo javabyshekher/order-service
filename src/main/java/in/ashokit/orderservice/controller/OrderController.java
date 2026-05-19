@@ -17,7 +17,7 @@ public class OrderController {
 
    @PostMapping("/create")
    @ResponseStatus(HttpStatus.CREATED)
-   public Mono<String> placeOrder(@RequestBody OrderRequest orderRequest) {
+   public String placeOrder(@RequestBody OrderRequest orderRequest) {
        return orderService.placeOrder(orderRequest) ;
    }
 

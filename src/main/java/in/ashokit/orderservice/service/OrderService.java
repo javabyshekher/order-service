@@ -4,34 +4,28 @@ package in.ashokit.orderservice.service;
 import in.ashokit.orderservice.dto.InventoryResponse;
 import in.ashokit.orderservice.dto.OrderLineItemsDto;
 import in.ashokit.orderservice.dto.OrderRequest;
+import in.ashokit.orderservice.feign.InventoryFeign;
 import in.ashokit.orderservice.model.Order;
 import in.ashokit.orderservice.model.OrderLineItems;
 import in.ashokit.orderservice.repository.OrderRepository;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.bind.annotation.ExceptionHandler;
-import org.springframework.web.bind.annotation.ResponseStatus;
-import org.springframework.web.reactive.function.client.WebClient;
-import reactor.core.publisher.Mono;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 
 @Service
 @RequiredArgsConstructor
 public class OrderService {
+    @Autowired
+    private InventoryFeign inventoryFeign;
 
     private final OrderRepository orderRepository;
 
-    private final WebClient.Builder webClientBuilder;
+    //private final WebClient.Builder webClientBuilder;
 
-    public Mono<String> placeOrder(OrderRequest orderRequest) {
+    public String placeOrder(OrderRequest orderRequest) {
 
         Order order = getOrderObject(orderRequest);
 
@@ -39,9 +33,32 @@ public class OrderService {
         List<String> skuCodes = order.getOrderLineItemsList().stream()
                 .map(OrderLineItems::getSkuCode).toList();
 
+        List<InventoryResponse> inventoryResponseList = inventoryFeign.getInventory(skuCodes);
+
+        boolean allProductsInStock = inventoryResponseList.stream().allMatch(InventoryResponse::getIsInStock);
+
+        List<OrderLineItems> orderLineItemsList = order.getOrderLineItemsList();
+        boolean flag = false;
+        for(OrderLineItems orderLineItems : orderLineItemsList) {
+            long count = inventoryResponseList.stream()
+                    .filter(inventory ->orderLineItems.getSkuCode().equals(inventory.getSkuCode()) && orderLineItems.getQuantity()<=inventory.getQuantity())
+                    .count();
+            if (count > 0)
+                flag = true;
+            else
+                flag = false;
+        }
+
+        if (!allProductsInStock || !flag) {
+            return "Out of stock. Please try later!";
+        } else {
+            orderRepository.save(order);
+            return "Order placed successfully";
+        }
+
         //check in inventory if that order is available in stock or not
-        Mono<String> mono = webClientBuilder.build().get()
-                .uri("http://localhost:9192/api/inventory",
+        /*Mono<String> mono = webClientBuilder.build().get()
+                .uri("http://INVENTORY-SERVICE/api/inventory",
                         uriBuilder -> uriBuilder.queryParam("skuCode", skuCodes).build())
                 .retrieve()
                 .bodyToMono(InventoryResponse[].class)
@@ -50,15 +67,27 @@ public class OrderService {
                     boolean allProductsInStock =
                             Arrays.stream(inventoryResponseArray)
                                     .allMatch(InventoryResponse::getIsInStock);
-                    if (!allProductsInStock) {
+                    List<OrderLineItems> orderLineItemsList = order.getOrderLineItemsList();
+                    boolean flag = false;
+                    for(OrderLineItems orderLineItems : orderLineItemsList) {
+                        long count = Arrays.stream(inventoryResponseArray)
+                                .filter(inventory ->orderLineItems.getSkuCode().equals(inventory.getSkuCode()) && orderLineItems.getQuantity()<=inventory.getQuantity())
+                                .count();
+                        if (count > 0)
+                            flag = true;
+                        else
+                            flag = false;
+                    }
+
+                    if (!allProductsInStock || !flag) {
                         return "Out of stock, please try again later...";
                     } else {
                         orderRepository.save(order);
-                        return "Order Placed successfully!!";
+                        return "Order Placed Successfully";
 
                     }
                 });
-        return mono;
+        return mono;*/
 
     }
 
